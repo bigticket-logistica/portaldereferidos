@@ -99,7 +99,12 @@ function Registro({ onYaTengo }) {
   const [anfNombre, setAnfNombre] = useState('')
   const [d, setD] = useState({ nombre: '', curp: '', correo: '', telefono: '', clave: '', clave2: '', ...fuentePorAnfitrion(anfitrion) })
   useEffect(() => {
-    if (anfitrion) supabase.rpc('fn_ref_anfitrion', { p_codigo: anfitrion }).then(({ data }) => setAnfNombre(data || ''))
+    if (anfitrion) {
+      supabase.rpc('fn_ref_anfitrion', { p_codigo: anfitrion }).then(({ data }) => setAnfNombre(data || ''))
+      // Cuenta la visita al link del anfitrión (supervisor o aliado), y si fue por QR.
+      const o = new URLSearchParams(window.location.search).get('o') === 'qr' ? 'qr' : 'link'
+      supabase.rpc('fn_anfitrion_evento', { p_codigo: anfitrion, p_tipo: 'visita', p_origen: o }).then(() => {}, () => {})
+    }
   }, [anfitrion])
   const [err, setErr] = useState({})
   const [general, setGeneral] = useState('')

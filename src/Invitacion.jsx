@@ -1,7 +1,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // Invitación pública (/r/BT-XXXXX): la postulación completa del referido.
 //
-//   1. ¿Puede facturar? Si no, se le agradece y no se registra nada.
+//   1. ¿Puede facturar? Si no, se le agradece (queda contado en
+//      ref_postulacion_eventos, igual que la visita y el "sí", para medir
+//      cada link: Facebook, camioneta y el de cada referidor).
 //   2. Elige el centro y sus vehículos, entre lo que busca Bigticket.
 //   3. Ve la propuesta económica de ese centro (ref_propuestas, que el analista
 //      crea y edita en el Brain → Referidos → Oportunidades) y la acepta. Sin
@@ -62,6 +64,11 @@ export default function Invitacion({ codigo, canal = false }) {
   const [busy, setBusy] = useState(false)
   const [listo, setListo] = useState(false)
   const S = (k, v) => setD(x => ({ ...x, [k]: v }))
+
+  // Embudo de la postulación: abrió el link → puede / no puede facturar.
+  const contar = (tipo) => { supabase.rpc('fn_postulacion_evento', { p_codigo: codigo, p_canal: !!canal, p_tipo: tipo, p_origen: origen }).then(() => {}, () => {}) }
+  useEffect(() => { contar('visita') }, [codigo])   // eslint-disable-line react-hooks/exhaustive-deps
+  const responderFactura = (puede) => { contar(puede ? 'factura_si' : 'factura_no'); setPaso(puede ? 'centro' : 'no') }
 
   useEffect(() => {
     // Por un canal (la camioneta) no hay persona que invite: el encabezado
@@ -223,8 +230,8 @@ export default function Invitacion({ codigo, canal = false }) {
             <h2 className="form-t">¿Puedes emitir factura?</h2>
             <p className="form-p">Para operar con Bigticket necesitas facturar tus servicios, como empresa (persona moral) o como persona física con actividad empresarial.</p>
             <div className="opciones">
-              <button className="btn" onClick={() => setPaso('centro')}>Sí, puedo facturar</button>
-              <button className="btn sec" onClick={() => setPaso('no')}>No, todavía no</button>
+              <button className="btn" onClick={() => responderFactura(true)}>Sí, puedo facturar</button>
+              <button className="btn sec" onClick={() => responderFactura(false)}>No, todavía no</button>
             </div>
           </div>
         ) : paso === 'centro' ? (
