@@ -1,14 +1,15 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // Invitación pública (/r/BT-XXXXX): la postulación completa del referido.
 //
-//   1. ¿Puede facturar? Si no, se le agradece (queda contado en
-//      ref_postulacion_eventos, igual que la visita y el "sí", para medir
-//      cada link: Facebook, camioneta y el de cada referidor).
-//   2. Elige el centro y sus vehículos, entre lo que busca Bigticket.
-//   3. Ve la propuesta económica de ese centro (ref_propuestas, que el analista
-//      crea y edita en el Brain → Referidos → Oportunidades) y la acepta. Sin
-//      aceptarla no puede seguir. Un centro sin propuesta no aparece.
-//   4. Sus datos y sus documentos.
+//   Maqueta "Landing referido · Captación de datos" (pasos 1, 2 y 3 de 3):
+//   1. Tus datos: nombre, WhatsApp (+52) y dónde operaría (zonas fijas).
+//   2. ¿Puede facturar? Si no, se le agradece.
+//   3. Sus unidades (1 a 20, Large o Small Van).
+//   Cada paso se guarda en ref_interesados (fn_ref_interesado), así quedan los
+//   que no pueden facturar o abandonan; el Brain los muestra en Referidos →
+//   Interesados. También se cuentan en ref_postulacion_eventos.
+//   4. Ve la propuesta económica de esa zona (ref_propuestas) y la acepta.
+//   5. Sus datos completos y documentos (nombre, WhatsApp, SC y vehículos ya cargados).
 //   5. Al enviar, fn_ref_registrar_referido crea su tarjeta en el Kanban de
 //      Certificaciones, ya en la Etapa 3 (Pre validación Biggy) y marcada como
 //      referido, y la ata a quien lo invitó.
@@ -31,6 +32,10 @@ const DOCS = [
   { k: 'licencia', t: 'Licencia de conducir', req: true },
 ]
 const MAX_MB = 10
+// Zonas de la maqueta: solo estas.
+const ZONAS = ['SMX9', 'SMX10', 'SMX20', 'SMX22', 'SMXRV1', 'SQR1']
+const TIPOS_U = [['large_van', 'Large Van'], ['small_van', 'Small Van']]
+const PORTAL_TRANSPORTISTA = 'https://prospeccionbtinterna.vercel.app'
 
 // Las fotos del teléfono pesan varios MB: se achican a 1600 px antes de subir.
 async function prepararArchivo(file) {
@@ -53,8 +58,11 @@ export default function Invitacion({ codigo, canal = false }) {
   const [scs, setScs] = useState([])
   const [oportTodas, setOportTodas] = useState(null)    // lo que define el analista en el Brain
   const [propuestas, setPropuestas] = useState(null)    // una propuesta económica por centro
-  // factura → centro → propuesta → datos ('no' si no puede facturar)
-  const [paso, setPaso] = useState('factura')
+  // tus_datos → factura → unidades → propuesta → datos ('no' si no puede facturar)
+  const [paso, setPaso] = useState('tus_datos')
+  const [lp, setLp] = useState({ nombre: '', wa: '', zona: '' })
+  const [unidades, setUnidades] = useState(['small_van'])
+  const [errLp, setErrLp] = useState('')
   const [aceptoProp, setAceptoProp] = useState(false)
   const [d, setD] = useState({ nombre: '', empresa: '', curp: '', rfc: '', ine: '', sc: '', correo: '', telefono: '', acepto: false })
   const [vehiculos, setVehiculos] = useState(['Small Van'])
@@ -68,7 +76,35 @@ export default function Invitacion({ codigo, canal = false }) {
   // Embudo de la postulación: abrió el link → puede / no puede facturar.
   const contar = (tipo) => { supabase.rpc('fn_postulacion_evento', { p_codigo: codigo, p_canal: !!canal, p_tipo: tipo, p_origen: origen }).then(() => {}, () => {}) }
   useEffect(() => { contar('visita') }, [codigo])   // eslint-disable-line react-hooks/exhaustive-deps
-  const responderFactura = (puede) => { contar(puede ? 'factura_si' : 'factura_no'); setPaso(puede ? 'centro' : 'no') }
+  // Cada paso queda guardado (el mismo id = la carpeta de la postulación).
+  const guardar = (datos) => {
+    supabase.rpc('fn_ref_interesado', { p_id: carpeta, p_codigo: codigo, p_canal: !!canal, p_datos: { origen, ...datos } }).then(() => {}, () => {})
+  }
+  const continuarDatos = () => {
+    if (lp.nombre.trim().length < 3) { setErrLp('Escribe tu nombre completo.'); return }
+    if (soloDigitos(lp.wa).length !== 10) { setErrLp('Tu WhatsApp debe tener 10 dígitos.'); return }
+    if (!lp.zona) { setErrLp('Elige dónde operarías.'); return }
+    setErrLp('')
+    guardar({ nombre: lp.nombre.trim(), whatsapp: '+52' + soloDigitos(lp.wa), zona: lp.zona })
+    // Lo que ya escribió pasa al formulario final.
+    setD(x => ({ ...x, nombre: x.nombre || lp.nombre.trim(), telefono: x.telefono || soloDigitos(lp.wa), sc: lp.zona }))
+    setPaso('factura'); window.scrollTo(0, 0)
+  }
+  const responderFactura = (puede) => {
+    contar(puede ? 'factura_si' : 'factura_no')
+    guardar({ factura: puede })
+    setPaso(puede ? 'unidades' : 'no'); window.scrollTo(0, 0)
+  }
+  const cambiarUnidades = (n) => {
+    const total = Math.max(1, Math.min(20, n))
+    setUnidades(u => total > u.length ? [...u, ...Array(total - u.length).fill('small_van')] : u.slice(0, total))
+  }
+  const verPropuesta = () => {
+    guardar({ unidades: unidades.map((t, i) => ({ n: i + 1, tipo: t })) })
+    setVehiculos(unidades.map(t => (t === 'large_van' ? 'Large Van' : 'Small Van')))
+    setD(x => ({ ...x, sc: lp.zona }))
+    setErr({}); setAceptoProp(false); setPaso('propuesta'); window.scrollTo(0, 0)
+  }
 
   useEffect(() => {
     // Por un canal (la camioneta) no hay persona que invite: el encabezado
@@ -111,9 +147,7 @@ export default function Invitacion({ codigo, canal = false }) {
   const tipos = tiposPara(d.sc)
 
   // Al cambiar de centro, cada vehículo queda con un tipo que ese centro busca.
-  useEffect(() => {
-    setVehiculos(v => v.map(t => (tipos.includes(t) ? t : tipos[0])))
-  }, [d.sc, oportTodas, propuestas])  // eslint-disable-line react-hooks/exhaustive-deps
+  // (Los tipos vienen de "Tus unidades": Large Van / Small Van.)
 
   const cambiarCantidad = (n) => {
     const total = Math.max(1, Math.min(10, n))
@@ -152,8 +186,8 @@ export default function Invitacion({ codigo, canal = false }) {
   }
 
   // Lo que se le paga en el centro elegido, solo por los tipos que eligió.
-  const propuesta = buscadosEn(d.sc).filter(o => vehiculos.includes(o.tipo_vehiculo))
-  const nombreCentro = (centrosOpciones.find(c => c.sc === d.sc) || {}).nombre || d.sc
+  const propuesta = buscadosEn(d.sc).filter(o => vehiculos.some(v => v.toLowerCase() === String(o.tipo_vehiculo).toLowerCase()))
+  const nombreCentro = (scs.find(c => c.sc === d.sc) || centrosOpciones.find(c => c.sc === d.sc) || {}).nombre || d.sc
   const resumenVeh = Object.entries(vehiculos.reduce((m, t) => ({ ...m, [t]: (m[t] || 0) + 1 }), {})).map(([t, n]) => `${n} ${t}`).join(' y ')
 
   const irPropuesta = () => {
@@ -161,7 +195,7 @@ export default function Invitacion({ codigo, canal = false }) {
     setErr({}); setAceptoProp(false); setPaso('propuesta'); window.scrollTo(0, 0)
   }
   const aceptarPropuesta = () => { setPaso('datos'); window.scrollTo(0, 0) }
-  const cambiarCentro = () => { setAceptoProp(false); setPaso('centro'); window.scrollTo(0, 0) }
+  const cambiarCentro = () => { setAceptoProp(false); setPaso('unidades'); window.scrollTo(0, 0) }
 
   const enviar = async (ev) => {
     ev.preventDefault(); setGeneral('')
@@ -186,8 +220,113 @@ export default function Invitacion({ codigo, canal = false }) {
     })
     setBusy(false)
     if (error) { setGeneral(mensajeError(error)); return }
+    guardar({ postulo: true })
     setListo(true)
     window.scrollTo(0, 0)
+  }
+
+  // Pasos 1, 2 y 3 (y el "no"): diseño de la maqueta.
+  if (quien !== null && !listo && ['tus_datos', 'factura', 'unidades', 'no'].includes(paso)) {
+    const n = paso === 'tus_datos' ? 1 : paso === 'unidades' ? 3 : 2
+    const Progreso = ({ texto }) => (
+      <>
+        <div className="lp-steps">{[1, 2, 3].map(k => <span key={k} className={k <= n ? 'on' : ''} />)}</div>
+        <div className="lp-step-label">Paso {n} de 3 · {texto}</div>
+      </>
+    )
+    return (
+      <div className="lp">
+        <img src="/logo-bigticket-blanco.png" alt="Bigticket" className="lp-logo" />
+        <div className="lp-grid">
+          <div className="lp-izq">
+            <h1>{quien ? <>{quien} te invita a operar con <em>Bigticket</em></> : <>Opera con <em>Bigticket</em></>}</h1>
+            <p className="lp-sub">Buscamos transportistas que facturen, empresas o personas físicas con actividad empresarial, para rutas de última milla con Mercado Libre en México.</p>
+            <div className="lp-checks">
+              {['Pagos semanales por ruta', 'Tarifas por zona y tipo de unidad', 'Portal para control de tus pagos y facturas'].map(t => (
+                <div key={t} className="lp-check">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FF6600" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>
+                  {t}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="lp-card">
+            {paso === 'tus_datos' && (
+              <>
+                <Progreso texto="Tus datos" />
+                <h2 className="lp-titulo">Iniciemos tu registro:</h2>
+                <label className="lp-campo"><span className="lp-label">Nombre completo</span>
+                  <input className="lp-input" value={lp.nombre} onChange={e => setLp(x => ({ ...x, nombre: e.target.value }))} placeholder="Nombre y apellido" autoComplete="name" />
+                </label>
+                <label className="lp-campo"><span className="lp-label">WhatsApp</span>
+                  <span className="lp-tel">
+                    <span className="lp-prefix">+52</span>
+                    <input className="lp-input" inputMode="numeric" value={lp.wa} onChange={e => setLp(x => ({ ...x, wa: soloDigitos(e.target.value).slice(0, 10) }))} placeholder="10 dígitos" autoComplete="tel-national" />
+                  </span>
+                </label>
+                <label className="lp-campo"><span className="lp-label">¿Dónde operarías?</span>
+                  <select className="lp-select" value={lp.zona} onChange={e => setLp(x => ({ ...x, zona: e.target.value }))}>
+                    <option value="">Elige tu zona</option>
+                    {ZONAS.map(z => <option key={z}>{z}</option>)}
+                  </select>
+                </label>
+                {errLp && <div className="lp-error">{errLp}</div>}
+                <button className="lp-cta" onClick={continuarDatos}>Continuar</button>
+                <div className="lp-nota">¿Ya tienes cuenta en el Portal del Transportista? <a href={PORTAL_TRANSPORTISTA}>Inicia sesión</a></div>
+              </>
+            )}
+
+            {paso === 'factura' && (
+              <>
+                <Progreso texto="Facturación" />
+                <h2 className="lp-q">¿Puedes emitir factura?</h2>
+                <p className="lp-q-text">Para operar con Bigticket necesitas facturar tus servicios, como empresa (persona moral) o como persona física con actividad empresarial.</p>
+                <button className="lp-cta alto" onClick={() => responderFactura(true)}>Sí, puedo facturar</button>
+                <button className="lp-btn-ghost" onClick={() => responderFactura(false)}>No, todavía no</button>
+                <button className="lp-back" onClick={() => setPaso('tus_datos')}>‹ Volver a mis datos</button>
+              </>
+            )}
+
+            {paso === 'unidades' && (
+              <>
+                <Progreso texto="Tus unidades" />
+                <h2 className="lp-titulo chico">¿Cuántas unidades tienes para operar?</h2>
+                <div className="lp-stepper">
+                  <button type="button" aria-label="Una menos" onClick={() => cambiarUnidades(unidades.length - 1)}>−</button>
+                  <span>{unidades.length}</span>
+                  <button type="button" aria-label="Una más" onClick={() => cambiarUnidades(unidades.length + 1)}>+</button>
+                </div>
+                <div className="lp-units">
+                  {unidades.map((t, i) => (
+                    <div key={i} className="lp-unit">
+                      <span className="lp-unit-n">Unidad {i + 1}</span>
+                      <div className="lp-tabs" role="tablist">
+                        {TIPOS_U.map(([k, l]) => (
+                          <button key={k} type="button" role="tab" className="lp-tab" aria-selected={t === k}
+                            onClick={() => setUnidades(u => u.map((x, j) => (j === i ? k : x)))}>{l}</button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <button className="lp-cta" onClick={verPropuesta}>Ver la propuesta económica</button>
+                <button className="lp-back" onClick={() => setPaso('factura')}>‹ Volver</button>
+              </>
+            )}
+
+            {paso === 'no' && (
+              <>
+                <Progreso texto="Facturación" />
+                <h2 className="lp-q">Gracias por tu interés</h2>
+                <p className="lp-q-text">Por ahora trabajamos solo con transportistas que pueden emitir factura: empresas (persona moral) o personas físicas con actividad empresarial. Guardamos tus datos: cuando te des de alta en el SAT para facturar, vuelve a abrir esta invitación o te contactaremos.</p>
+                <button className="lp-back" onClick={() => setPaso('factura')}>‹ Volver</button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -206,14 +345,6 @@ export default function Invitacion({ codigo, canal = false }) {
       <main className="acceso-hoja ancha">
         {quien === null ? (
           <div className="form"><div className="aviso error">Este link de invitación no es válido. Pídele a quien te lo compartió que te lo envíe de nuevo.</div></div>
-        ) : oport !== null && oport.length === 0 && !listo ? (
-          <div className="form">
-            <h2 className="form-t">Por ahora no hay campañas activas</h2>
-            <div className="nota-caja">
-              <span className="nota-i">i</span>
-              <span>Por ahora no tenemos campañas de referidos activas en ningún SC. Vuelve a abrir esta invitación más adelante: apenas se abra una, podrás postular desde aquí.</span>
-            </div>
-          </div>
         ) : listo ? (
           <div className="form">
             <h2 className="form-t">¡Listo, recibimos tu postulación!</h2>
@@ -281,14 +412,16 @@ export default function Invitacion({ codigo, canal = false }) {
           <div className="form">
             <h2 className="form-t">Propuesta económica</h2>
             <p className="form-p">Estas son las condiciones para operar en {nombreCentro} con {resumenVeh}. Léelas antes de dejar tus datos.</p>
-            {propActual && <PropuestaVista p={propActual} />}
+            {propActual ? <PropuestaVista p={propActual} /> : (
+              <div className="nota-caja"><span className="nota-i">i</span><span>La propuesta detallada de {nombreCentro} te la confirma un supervisor de Bigticket al contactarte.</span></div>
+            )}
             <label className="check">
               <input type="checkbox" checked={aceptoProp} onChange={e => setAceptoProp(e.target.checked)} />
               <span>Leí la propuesta económica y estoy de acuerdo con estas condiciones.</span>
             </label>
             <div className="opciones">
               <button className="btn" disabled={!aceptoProp} onClick={aceptarPropuesta}>Aceptar y continuar</button>
-              <button className="btn sec" onClick={cambiarCentro}>Cambiar centro o vehículos</button>
+              <button className="btn sec" onClick={cambiarCentro}>Cambiar mis unidades</button>
             </div>
           </div>
         ) : (
