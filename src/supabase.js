@@ -2,7 +2,7 @@
 // del programa llevan el prefijo ref_ y cada referidor solo puede leer lo suyo.
 import { createClient } from '@supabase/supabase-js'
 
-export const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)
+export const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SB_MX_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY)
 
 // Los errores de las funciones de la base llegan con el texto pensado para el
 // usuario; los de Supabase Auth, en inglés. Se traducen los más comunes.
